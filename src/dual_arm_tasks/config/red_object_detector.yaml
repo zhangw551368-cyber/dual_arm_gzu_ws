@@ -1,0 +1,11 @@
+# HSV thresholds for the red block. Adjust only if the annotated image misses the block.
+red_low_1: [0, 90, 70]
+red_high_1: [10, 255, 255]
+red_low_2: [170, 90, 70]
+red_high_2: [180, 255, 255]
+
+# Ignore small red reflections and noise.
+min_area_pixels: 500
+
+# Median depth is sampled around the detected center.
+depth_window_pixels: 7

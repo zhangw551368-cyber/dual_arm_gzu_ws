@@ -1,0 +1,49 @@
+# ROS catkin generated files
+/build/
+/devel/
+/install/
+/logs/
+/.catkin_tools/
+/.catkin_workspace
+
+# Root-level CMake artifacts
+/CMakeCache.txt
+/CMakeFiles/
+
+# Editor and agent metadata
+/.agents/
+/.codex/
+/.git-workspace/
+/.vscode/
+**/.idea/
+**/.vscode/
+
+# Python caches and local environments
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.mypy_cache/
+**/.venv/
+
+# Runtime logs and ROS recordings
+**/*.log
+**/*.bag
+**/*.db3
+
+# Local experiment outputs
+/src/GRCNN/logs/
+/src/GRCNN/results/
+/src/GRCNN/real/color_image.png
+/src/GRCNN/cmp*.png
+/src/GRCNN/hmp*.png
+/src/aruco_ros/test.png
+
+# Large ML model artifacts should be stored separately or with Git LFS
+**/*.pth
+**/*.pt
+**/*.onnx
+**/*.weights
+**/*.ckpt
+
+# Local reference image
+/dual_arm_robot.jpg
