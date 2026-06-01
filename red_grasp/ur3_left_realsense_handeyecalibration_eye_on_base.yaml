@@ -1,0 +1,18 @@
+parameters:
+  eye_on_hand: false
+  freehand_robot_movement: true
+  move_group: left_arm
+  move_group_namespace: /
+  namespace: /ur3_left_realsense_handeyecalibration_eye_on_base/
+  robot_base_frame: base
+  robot_effector_frame: left_arm_tool0
+  tracking_base_frame: camera_color_optical_frame
+  tracking_marker_frame: camera_marker
+transformation:
+  qw: 0.3026817054844565
+  qx: -0.6357893050794278
+  qy: 0.6365807605465323
+  qz: -0.3145165814605601
+  x: 0.00808332377872266
+  y: 0.04554172695616138
+  z: 0.7112010956277618

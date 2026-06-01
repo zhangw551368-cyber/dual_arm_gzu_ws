@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>双臂 UR3 右臂红色块抓取流程总结</title>
+  <style>
+    body {
+      font-family: "Noto Sans CJK SC", "Microsoft YaHei", "SimSun", sans-serif;
+      line-height: 1.55;
+      color: #202124;
+      margin: 36px 48px;
+    }
+    h1 {
+      text-align: center;
+      font-size: 24px;
+      margin-bottom: 8px;
+    }
+    h2 {
+      font-size: 18px;
+      margin-top: 26px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid #b9c0c8;
+    }
+    h3 {
+      font-size: 15px;
+      margin-top: 18px;
+    }
+    p, li {
+      font-size: 11.5pt;
+    }
+    code, pre {
+      font-family: "DejaVu Sans Mono", "Consolas", monospace;
+      font-size: 10pt;
+    }
+    pre {
+      background: #f4f6f8;
+      border: 1px solid #d9dee3;
+      padding: 10px 12px;
+      white-space: pre-wrap;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 10px 0 16px;
+      font-size: 10.5pt;
+    }
+    th, td {
+      border: 1px solid #c8cdd3;
+      padding: 7px 8px;
+      vertical-align: top;
+    }
+    th {
+      background: #eef2f5;
+      font-weight: 700;
+    }
+    .note {
+      background: #fff8e6;
+      border: 1px solid #efd58d;
+      padding: 10px 12px;
+      margin: 12px 0;
+    }
+  </style>
+</head>
+<body>
+  <h1>双臂 UR3 右臂红色块抓取流程总结</h1>
+  <p style="text-align:center;">整理日期：2026-06-01<br>工作空间：/home/gzu/gzu_ws</p>
+
+  <h2>一、任务目标</h2>
+  <p>目标是使用右侧 UR3 机械臂与 Robotiq 2F 夹爪，抓取 RealSense 相机画面中绿色传送带/平台上的红色长方体。当前系统采用固定式 RealSense，相机属于 eye-on-base，而不是 eye-in-hand。</p>
+
+  <h2>二、昨天已完成的工作</h2>
+  <table>
+    <tr>
+      <th>模块</th>
+      <th>已完成内容</th>
+      <th>验证现象</th>
+    </tr>
+    <tr>
+      <td>RealSense 相机</td>
+      <td>已使用彩色图和深度图对齐模式启动 RealSense。</td>
+      <td>ROS 中应出现 /camera/color/image_raw、/camera/aligned_depth_to_color/image_raw、/camera/color/camera_info。</td>
+    </tr>
+    <tr>
+      <td>红色块检测</td>
+      <td>新增并运行 red_object_detector.py，基于 HSV 阈值识别红色区域，并读取对齐深度。</td>
+      <td>rqt_image_view 选择 /red_object/image 后能看到绿色框；发布 /red_object/pixel 与 /red_object/point_camera。</td>
+    </tr>
+    <tr>
+      <td>手眼标定</td>
+      <td>使用 easy_handeye + aruco_ros 进行了右臂 eye-on-base 标定，并保存标定文件。</td>
+      <td>标定结果保存在 /home/gzu/.ros/easy_handeye/ur3_right_realsense_handeyecalibration_eye_on_base.yaml。</td>
+    </tr>
+    <tr>
+      <td>坐标转换</td>
+      <td>新增 publish_camera_link_tf.py 和 transform_red_object.py，将红块相机坐标转换到机器人 base 坐标。</td>
+      <td>可通过 /red_object/point_base 读取红块在 base 坐标系下的位置。</td>
+    </tr>
+    <tr>
+      <td>夹爪与完整系统</td>
+      <td>新增 right_arm_pick_system.launch、right_arm_vision_gripper.launch、activate_right_gripper.py，用于启动右臂抓取相关节点。</td>
+      <td>可启动相机、双 UR3 驱动、MoveIt、视觉管线、右夹爪节点和 RViz。</td>
+    </tr>
+    <tr>
+      <td>抓取脚本</td>
+      <td>新增 right_arm_visual_pick.py 和 right_arm_visual_pick.yaml，支持 plan-only、approach、grasp、retreat 等阶段。</td>
+      <td>可先规划 pre_grasp -> grasp -> lift -> shift_right，再分阶段真实执行。</td>
+    </tr>
+  </table>
+
+  <h2>三、关键文件与当前状态</h2>
+  <ul>
+    <li>手眼标定结果：/home/gzu/.ros/easy_handeye/ur3_right_realsense_handeyecalibration_eye_on_base.yaml</li>
+    <li>工作区备份标定结果：/home/gzu/gzu_ws/ur3_right_realsense_handeyecalibration_eye_on_base.yaml</li>
+    <li>红块检测配置：/home/gzu/gzu_ws/src/dual_arm_tasks/config/red_object_detector.yaml</li>
+    <li>右臂视觉抓取配置：/home/gzu/gzu_ws/src/dual_arm_tasks/config/right_arm_visual_pick.yaml</li>
+    <li>右臂视觉抓取说明：/home/gzu/gzu_ws/src/dual_arm_tasks/README.md</li>
+    <li>失败视频：/home/gzu/gzu_ws/失败抓取红色块.mp4</li>
+  </ul>
+  <p>当前标定文件内容显示 eye_on_hand: false，说明它被当作固定相机 eye-on-base 标定结果使用。标定结果中的 base 到 camera_color_optical_frame 平移约为 x=0.0223、y=0.0579、z=0.6639。</p>
+
+  <h2>四、昨天输入过的主要终端命令</h2>
+  <h3>1. 相机启动</h3>
+  <pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch realsense2_camera rs_camera.launch align_depth:=true enable_sync:=true</pre>
+  <p>效果：启动 RealSense，并保证深度图与彩色图对齐。后续红色块 3D 坐标计算依赖这个对齐深度话题。</p>
+
+  <h3>2. 查看图像</h3>
+  <pre>source /home/gzu/gzu_ws/devel/setup.bash
+rosrun rqt_image_view rqt_image_view</pre>
+  <p>效果：打开图像查看器。可选择 /camera/color/image_raw、/red_object/image、/aruco_single/result 等话题进行检查。</p>
+
+  <h3>3. 启动红色块检测</h3>
+  <pre>source /home/gzu/gzu_ws/devel/setup.bash
+roslaunch dual_arm_tasks red_object_detector.launch</pre>
+  <p>效果：识别红色区域，发布检测图像、像素坐标和相机坐标。</p>
+
+  <h3>4. 检查红色块检测帧率</h3>
+  <pre>source /home/gzu/gzu_ws/devel/setup.bash
+rostopic hz /red_object/image</pre>
+  <p>效果：确认检测节点是否持续发布图像结果。</p>
+
+  <h3>5. 启动双 UR3 驱动</h3>
+  <pre>source /home/gzu/gzu_ws/devel/setup.bash
+roslaunch ur_robot_driver ur3_dual_bringup.launch</pre>
+  <p>效果：连接左右 UR3。真实运动前右臂示教器需要运行 External Control。</p>
+
+  <h3>6. 检查右臂末端 TF</h3>
+  <pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+rosrun tf tf_echo base right_arm_tool0</pre>
+  <p>效果：手动移动右臂时，如果 Translation/Rotation 数字持续变化，说明右臂 TF 正常。</p>
+
+  <h3>7. 手眼标定入口</h3>
+  <pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch dual_arm_tasks calibrate_right_arm_camera.launch</pre>
+  <p>效果：启动 aruco_ros 与 easy_handeye 标定界面。使用示教器手动移动右臂，在界面中 Take Sample、Compute、Save。</p>
+
+  <h3>8. 单独检查 ArUco 标记识别</h3>
+  <pre>source /home/gzu/gzu_ws/devel/setup.bash
+rosrun tf tf_echo camera_color_optical_frame camera_marker</pre>
+  <p>效果：若持续输出 Translation/Rotation，说明相机识别到了 ID=100、边长 0.12m 的 ArUco 标记。</p>
+
+  <h3>9. 单独启动 ArUco 识别</h3>
+  <pre>source /home/gzu/gzu_ws/devel/setup.bash
+roslaunch aruco_ros single.launch markerId:=100 markerSize:=0.12 marker_frame:=camera_marker</pre>
+  <p>效果：仅启动单标记识别。可配合 rqt_image_view 查看 /aruco_single/result。</p>
+
+  <h3>10. 发布标定后的相机 TF</h3>
+  <pre>source /home/gzu/gzu_ws/devel/setup.bash
+roslaunch dual_arm_tasks publish_right_arm_camera_tf.launch</pre>
+  <p>效果：根据 easy_handeye 保存文件发布 base 到 camera_link / camera_color_optical_frame 的静态 TF。</p>
+
+  <h3>11. 转换红块坐标到 base</h3>
+  <pre>source /home/gzu/gzu_ws/devel/setup.bash
+roslaunch dual_arm_tasks transform_red_object.launch</pre>
+  <p>效果：订阅 /red_object/point_camera，输出 /red_object/point_base。</p>
+
+  <h3>12. 查看红块 base 坐标</h3>
+  <pre>source /home/gzu/gzu_ws/devel/setup.bash
+rostopic echo -n 1 /red_object/point_base</pre>
+  <p>效果：输出红块在 base 坐标系下的 x、y、z。如果红块不动但坐标跳动明显，说明视觉、深度或 TF 仍不稳定。</p>
+
+  <h3>13. 视觉和夹爪测试，不连接 UR3 运动</h3>
+  <pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch dual_arm_tasks right_arm_vision_gripper.launch right_gripper_device:=/dev/ttyUSB1</pre>
+  <p>效果：启动相机、视觉管线与右夹爪节点，但不启动双 UR3 驱动和 MoveIt。</p>
+
+  <h3>14. 完整右臂抓取系统</h3>
+  <pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch dual_arm_tasks right_arm_pick_system.launch right_gripper_device:=/dev/ttyUSB1 start_rviz:=true</pre>
+  <p>效果：启动相机、双 UR3 驱动、MoveIt、视觉管线、右夹爪节点、夹爪激活和 RViz。</p>
+
+  <h3>15. 右臂视觉抓取，只规划</h3>
+  <pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch dual_arm_tasks right_arm_visual_pick.launch</pre>
+  <p>效果：在 RViz 中显示抓取轨迹，不真实运动、不闭合夹爪。</p>
+
+  <h3>16. 右臂视觉抓取，先到悬停点</h3>
+  <pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch dual_arm_tasks right_arm_visual_pick.launch phase:=approach execute:=true</pre>
+  <p>效果：真实执行到 pre_grasp 悬停点后停止。用于检查夹爪中心、开口方向和安全距离。</p>
+
+  <h3>17. 从悬停点继续抓取</h3>
+  <pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch dual_arm_tasks right_arm_visual_pick.launch phase:=grasp execute:=true</pre>
+  <p>效果：从悬停点下降到 grasp，闭合夹爪，检查夹爪是否检测到物体，然后才抬起和小幅横移。</p>
+
+  <h2>五、推荐后续启动方式：分阶段开终端</h2>
+  <h3>阶段 A：只验证视觉与坐标，建议 3 个终端</h3>
+  <table>
+    <tr><th>终端</th><th>命令</th><th>期望效果</th></tr>
+    <tr>
+      <td>终端 1</td>
+      <td><pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch realsense2_camera rs_camera.launch align_depth:=true enable_sync:=true</pre></td>
+      <td>RealSense 持续发布彩色图、对齐深度图、相机内参。</td>
+    </tr>
+    <tr>
+      <td>终端 2</td>
+      <td><pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch dual_arm_tasks right_arm_vision_pipeline.launch</pre></td>
+      <td>发布标定 TF，运行红块检测和坐标转换。</td>
+    </tr>
+    <tr>
+      <td>终端 3</td>
+      <td><pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+rostopic echo -n 1 /red_object/point_base</pre></td>
+      <td>得到红块在 base 坐标系下的位置。</td>
+    </tr>
+  </table>
+
+  <h3>阶段 B：重新做手眼标定，建议 4 个终端</h3>
+  <table>
+    <tr><th>终端</th><th>命令</th><th>期望效果</th></tr>
+    <tr>
+      <td>终端 1</td>
+      <td><pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch ur_robot_driver ur3_dual_bringup.launch</pre></td>
+      <td>右臂 TF 正常，示教器可手动慢速移动。</td>
+    </tr>
+    <tr>
+      <td>终端 2</td>
+      <td><pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch realsense2_camera rs_camera.launch align_depth:=true enable_sync:=true</pre></td>
+      <td>相机持续运行。</td>
+    </tr>
+    <tr>
+      <td>终端 3</td>
+      <td><pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch dual_arm_tasks calibrate_right_arm_camera.launch</pre></td>
+      <td>弹出 easy_handeye 标定界面，手动采样。</td>
+    </tr>
+    <tr>
+      <td>终端 4</td>
+      <td><pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+rosrun tf tf_echo camera_color_optical_frame camera_marker</pre></td>
+      <td>确认 ArUco 标记持续被识别。</td>
+    </tr>
+  </table>
+
+  <h3>阶段 C：只规划抓取，建议 2 个终端</h3>
+  <table>
+    <tr><th>终端</th><th>命令</th><th>期望效果</th></tr>
+    <tr>
+      <td>终端 1</td>
+      <td><pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch dual_arm_tasks right_arm_pick_system.launch right_gripper_device:=/dev/ttyUSB1 start_rviz:=true</pre></td>
+      <td>完整系统启动，RViz 打开。</td>
+    </tr>
+    <tr>
+      <td>终端 2</td>
+      <td><pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+roslaunch dual_arm_tasks right_arm_visual_pick.launch</pre></td>
+      <td>只显示规划轨迹，机械臂和夹爪不动。</td>
+    </tr>
+  </table>
+
+  <h3>阶段 D：真实执行必须分步</h3>
+  <ol>
+    <li>先执行 phase:=approach，只到悬停点，不下降。</li>
+    <li>肉眼检查夹爪中心是否正对红块中心，开口方向是否合适，夹爪是否会撞红块或桌面。</li>
+    <li>确认无误后再执行 phase:=grasp。</li>
+    <li>在多次 approach 都稳定后，才考虑完整 execute:=true。</li>
+  </ol>
+
+  <h2>六、失败原因初步判断</h2>
+  <p>失败视频显示，右臂夹爪接近红色块时，最终没有顺利夹住，而是碰倒了红块。结合现有文件与现场描述，可能原因如下：</p>
+  <ol>
+    <li>手眼标定存在误差。标定板贴在机械臂末端附近，而不是更接近夹爪实际抓取中心的位置，导致相机坐标转 base 坐标后存在偏差。</li>
+    <li>标定板如果没有刚性固定，或者采样过程中发生轻微晃动，easy_handeye 会得到不稳定结果。</li>
+    <li>当前抓取脚本使用 right_arm_tool0 作为末端 link，但真正应对准的是夹爪两指之间的抓取中心，二者之间的偏移由 tool_to_grasp_center 近似补偿，目前值为 0.130m，可能需要实测修正。</li>
+    <li>红块目标点估计可能取到了可见表面中心，而非真正几何中心。脚本已尝试用红色区域点云估计中心，但仍需现场验证。</li>
+    <li>靠近方向为水平侧抓，若高度或侧向偏差有几厘米，就容易先碰倒红块。</li>
+    <li>未充分使用 approach 阶段反复验证，一旦直接执行 grasp，误差会直接导致碰撞。</li>
+  </ol>
+
+  <div class="note">
+    <strong>重要说明：</strong>对于固定相机 eye-on-base，ArUco 标定板不是必须贴在夹爪正上方，但必须固定在右臂末端刚体上，不能贴在会动的手指上。真正抓取时还必须准确知道 right_arm_tool0 到夹爪抓取中心的偏置，否则即使手眼标定正确，夹爪中心也会偏。
+  </div>
+
+  <h2>七、后续要实现的工作</h2>
+  <ol>
+    <li>重新做一次高质量手眼标定：至少 12 个姿态，建议 20 个左右；姿态要覆盖上下、左右、远近和不同旋转角度；每次采样时 ArUco 必须完整、清晰、稳定出现在画面中。</li>
+    <li>验证标定结果：把红块或已知点放在固定位置，比较 /red_object/point_base 与实际测量位置是否接近。</li>
+    <li>实测夹爪 TCP 偏置：测量 right_arm_tool0 到两指内侧中心的距离，修正 right_arm_visual_pick.yaml 中的 tool_to_grasp_center。</li>
+    <li>设置小量 target_offset：如果每次都偏同一方向，可在 right_arm_visual_pick.yaml 中补偿 target_offset，单位是米。</li>
+    <li>固定安全流程：每次先运行只规划，再运行 phase:=approach，确认悬停位置正确后才运行 phase:=grasp。</li>
+    <li>记录测试数据：每次记录 /red_object/point_base、RViz 规划位置、实际夹爪位置、是否碰撞、偏差方向。</li>
+    <li>如 HSV 检测受光照影响，再考虑采集红块数据集并训练 YOLO；在当前任务中，优先修正标定和 TCP 偏置。</li>
+  </ol>
+
+  <h2>八、常见错误与解决方法</h2>
+  <table>
+    <tr><th>现象</th><th>可能原因</th><th>解决方法</th></tr>
+    <tr>
+      <td>camera_marker does not exist</td>
+      <td>ArUco 标记未被相机识别；标记不完整、太远、反光、字典或 ID 不一致。</td>
+      <td>打开 rqt_image_view，选择 /camera/color/image_raw 或 /aruco_single/result；让标定板完整进入画面；确认 ID=100、markerSize=0.12。</td>
+    </tr>
+    <tr>
+      <td>/red_object/image 没有绿色框</td>
+      <td>红色 HSV 阈值不合适，光照过暗或红色反光。</td>
+      <td>查看 /camera/color/image_raw；调整 red_object_detector.yaml 中 red_low_1、red_high_1、red_low_2、red_high_2。</td>
+    </tr>
+    <tr>
+      <td>/red_object/point_camera 没有输出</td>
+      <td>检测到了红色，但中心附近没有有效深度；未启动 align_depth。</td>
+      <td>用 align_depth:=true enable_sync:=true 启动相机；确认 /camera/aligned_depth_to_color/image_raw 有数据。</td>
+    </tr>
+    <tr>
+      <td>/red_object/point_base 没有输出</td>
+      <td>缺少 base 到 camera 的 TF，或 transform_red_object 未启动。</td>
+      <td>启动 publish_right_arm_camera_tf.launch 和 transform_red_object.launch；检查 rosrun tf tf_echo base camera_color_optical_frame。</td>
+    </tr>
+    <tr>
+      <td>右臂真实执行失败</td>
+      <td>右臂示教器没有运行 External Control，或 MoveIt/驱动未连接。</td>
+      <td>在右臂示教器启动 External Control；运行 right_arm_pick_readiness.launch 检查。</td>
+    </tr>
+    <tr>
+      <td>夹爪无响应</td>
+      <td>串口不对、权限不足、未激活、话题名不对。</td>
+      <td>先 ls /dev/ttyUSB* 和 ls -l /dev/serial/by-id/；使用正确设备；必要时 sudo chmod 666 /dev/ttyUSB0 或 /dev/ttyUSB1；发送 rACT=0 再 rACT=1 激活。</td>
+    </tr>
+    <tr>
+      <td>Python 报 netifaces 或 Anaconda 相关错误</td>
+      <td>ROS Noetic Python 与 Anaconda 环境混用。</td>
+      <td>先 conda deactivate，再 source /home/gzu/gzu_ws/devel/setup.bash；ROS 脚本已改为 /usr/bin/python3。</td>
+    </tr>
+    <tr>
+      <td>夹爪碰倒红块</td>
+      <td>手眼标定误差、TCP 偏置错误、目标点偏差、未分阶段验证。</td>
+      <td>重做标定；实测 tool_to_grasp_center；先 phase:=approach；根据实际偏差调整 target_offset。</td>
+    </tr>
+  </table>
+
+  <h2>九、红色块数据集采集建议</h2>
+  <p>如果只是抓取单一红色块，当前 HSV + 深度分割更直接，暂时不一定需要训练数据集。若后续要增强泛化能力，可采集 rosbag：</p>
+  <pre>cd /home/gzu/gzu_ws
+source devel/setup.bash
+rosbag record -O red_block_dataset.bag \
+  /camera/color/image_raw \
+  /camera/aligned_depth_to_color/image_raw \
+  /camera/color/camera_info \
+  /red_object/image \
+  /red_object/pixel \
+  /red_object/point_camera \
+  /red_object/point_base \
+  /tf /tf_static</pre>
+  <p>采集时应改变红块的位置、角度、距离、光照、遮挡和背景。每组可以录制 10 到 20 秒。之后再从 rosbag 导出图片，用 LabelImg 或 CVAT 标注红块框。如果要训练 YOLO，建议至少准备几百张多场景图片。</p>
+
+  <h2>十、下一次实验建议顺序</h2>
+  <ol>
+    <li>先只启动相机与视觉管线，确认 /red_object/point_base 稳定。</li>
+    <li>重新做手眼标定，确认 ArUco 识别稳定后再采样。</li>
+    <li>测量并修正 tool_to_grasp_center。</li>
+    <li>启动完整系统，只规划，不执行。</li>
+    <li>真实运动只执行 phase:=approach，检查悬停位置。</li>
+    <li>多次 approach 稳定后，执行 phase:=grasp。</li>
+    <li>如果仍偏，用 target_offset 做毫米到厘米级补偿，并记录每次偏差。</li>
+  </ol>
+</body>
+</html>

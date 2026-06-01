@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>双臂 UR3 今日操作记录与指令说明</title>
+  <style>
+    body {
+      font-family: "Noto Sans CJK SC", "Microsoft YaHei", Arial, sans-serif;
+      color: #111827;
+      line-height: 1.55;
+      font-size: 11pt;
+    }
+    h1 {
+      text-align: center;
+      font-size: 22pt;
+      margin: 0 0 10px 0;
+    }
+    h2 {
+      font-size: 16pt;
+      border-bottom: 1px solid #9ca3af;
+      margin-top: 28px;
+      padding-bottom: 4px;
+    }
+    h3 {
+      font-size: 13pt;
+      margin-top: 18px;
+    }
+    .meta {
+      text-align: center;
+      color: #374151;
+      margin-bottom: 24px;
+    }
+    .note {
+      border-left: 4px solid #2563eb;
+      background: #eff6ff;
+      padding: 8px 12px;
+      margin: 10px 0;
+    }
+    .warn {
+      border-left: 4px solid #dc2626;
+      background: #fef2f2;
+      padding: 8px 12px;
+      margin: 10px 0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0 16px 0;
+    }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 6px 8px;
+      vertical-align: top;
+    }
+    th {
+      background: #f1f5f9;
+      font-weight: bold;
+    }
+    pre {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      padding: 8px 10px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: "DejaVu Sans Mono", Consolas, monospace;
+      font-size: 9.5pt;
+    }
+    code {
+      font-family: "DejaVu Sans Mono", Consolas, monospace;
+      font-size: 9.5pt;
+    }
+    ul {
+      margin-top: 6px;
+    }
+  </style>
+</head>
+<body>
+  <h1>双臂 UR3 今日操作记录与指令说明</h1>
+  <div class="meta">
+    日期：2026-06-01<br>
+    工作空间：/home/gzu/gzu_ws<br>
+    适用内容：左右臂手眼标定、右臂红色物块视觉抓取、真实机械臂连接与执行检查
+  </div>
+
+  <div class="warn">
+    <b>安全前提：</b>所有真实机械臂运动前，工作区必须无人，急停必须可触达，示教器必须由现场人员确认。
+    第一次不要直接跑完整抓取，先做 readiness 检查和 RViz 只规划，再做 approach 悬停检查。
+  </div>
+
+  <h2>0. .bashrc 已做的修改</h2>
+  <p>可以把 <code>cd /home/gzu/gzu_ws</code> 写进 <code>~/.bashrc</code>。今天已经在文件末尾加入自动进入工作空间的保护段，新开交互终端会自动进入 <code>/home/gzu/gzu_ws</code>，并把该工作空间的 <code>devel/setup.bash</code> 放在最后加载。</p>
+  <pre>if [[ $- == *i* ]] &amp;&amp; [ -d /home/gzu/gzu_ws ]; then
+    cd /home/gzu/gzu_ws
+    if [ -f /home/gzu/gzu_ws/devel/setup.bash ]; then
+        source /home/gzu/gzu_ws/devel/setup.bash
+    fi
+fi</pre>
+  <p>当前终端若想立即生效，执行：</p>
+  <pre>source ~/.bashrc</pre>
+  <table>
+    <tr><th>作用</th><th>可能出现的情况</th><th>处理</th></tr>
+    <tr>
+      <td>新开终端自动进入 <code>/home/gzu/gzu_ws</code>，减少重复输入。</td>
+      <td>如果要临时去别的目录，新终端打开后手动 <code>cd</code> 即可。</td>
+      <td>以后若不想自动进入，删除或注释文件末尾 <code>auto-enter gzu_ws workspace</code> 这一段。</td>
+    </tr>
+  </table>
+
+  <h2>1. 每个终端的通用环境</h2>
+  <p>虽然新终端已经会自动进入工作空间，现场执行 ROS 命令前仍建议确认系统 Python 环境，避免 Anaconda 抢占 ROS Noetic 依赖。</p>
+  <pre>cd /home/gzu/gzu_ws
+source /home/gzu/anaconda3/etc/profile.d/conda.sh
+conda deactivate || true
+source devel/setup.bash</pre>
+  <table>
+    <tr><th>命令</th><th>用处</th><th>可能出现什么</th></tr>
+    <tr>
+      <td><code>cd /home/gzu/gzu_ws</code></td>
+      <td>进入 catkin 工作空间。新终端通常已经自动完成。</td>
+      <td>如果提示目录不存在，说明路径写错或磁盘未挂载。</td>
+    </tr>
+    <tr>
+      <td><code>source /home/gzu/anaconda3/etc/profile.d/conda.sh</code></td>
+      <td>让 <code>conda deactivate</code> 命令可用。</td>
+      <td>如果没有该文件，可跳过；重点是不要让 conda 环境污染 ROS。</td>
+    </tr>
+    <tr>
+      <td><code>conda deactivate || true</code></td>
+      <td>退出 Anaconda 环境，保证 ROS 使用系统 Python。</td>
+      <td>没有激活 conda 时可能没有输出，这是正常的。</td>
+    </tr>
+    <tr>
+      <td><code>source devel/setup.bash</code></td>
+      <td>加载当前工作空间里的 ROS 包，例如 <code>dual_arm_tasks</code>。</td>
+      <td>如果提示文件不存在，说明工作空间尚未编译或目录不对。</td>
+    </tr>
+  </table>
+
+  <h2>2. 真实机械臂连接前检查</h2>
+  <h3>2.1 网络与设备地址</h3>
+  <table>
+    <tr><th>设备</th><th>地址/标识</th><th>说明</th></tr>
+    <tr><td>控制 PC</td><td><code>192.168.1.41</code></td><td>UR 示教器 External Control 的 Host IP 应指向它。</td></tr>
+    <tr><td>左臂 UR3</td><td><code>192.168.1.43</code></td><td>左臂驱动使用该地址。</td></tr>
+    <tr><td>右臂 UR3</td><td><code>192.168.1.44</code></td><td>右臂抓取主路径使用该地址。</td></tr>
+    <tr><td>路由器</td><td><code>192.168.1.1</code></td><td>所有设备接 LAN 口，不接 WAN 口。</td></tr>
+  </table>
+  <pre>ip addr
+ping -c 3 192.168.1.43
+ping -c 3 192.168.1.44</pre>
+  <table>
+    <tr><th>命令</th><th>用处</th><th>可能出现什么</th></tr>
+    <tr>
+      <td><code>ip addr</code></td>
+      <td>确认控制 PC 网卡在 <code>192.168.1.xx</code> 网段。</td>
+      <td>如果没有 <code>192.168.1.xx</code>，需要检查网线、网卡静态 IP 或路由器连接。</td>
+    </tr>
+    <tr>
+      <td><code>ping -c 3 192.168.1.43</code></td>
+      <td>检查左臂网络连通。</td>
+      <td><code>0% packet loss</code> 正常；超时说明左臂未上电、IP 不对、线缆或网段不对。</td>
+    </tr>
+    <tr>
+      <td><code>ping -c 3 192.168.1.44</code></td>
+      <td>检查右臂网络连通。</td>
+      <td>如果无法 ping 通，不要继续启动真实驱动。</td>
+    </tr>
+  </table>
+
+  <h3>2.2 夹爪串口</h3>
+  <p>历史文档中出现过串口映射不一致。今天现场实测：<b><code>/dev/ttyUSB1</code> 控制右臂夹爪，<code>/dev/ttyUSB0</code> 控制左臂夹爪</b>。后续每次开机仍建议先确认。</p>
+  <pre>ls -l /dev/ttyUSB* /dev/serial/by-id/</pre>
+  <table>
+    <tr><th>用处</th><th>可能出现什么</th><th>处理</th></tr>
+    <tr>
+      <td>确认 Robotiq 2F 夹爪串口是否存在，以及 USB 转串口是否稳定。</td>
+      <td>没有 <code>/dev/ttyUSB*</code>：USB 未插好或权限/驱动问题。串口顺序变化：左右夹爪可能互换。</td>
+      <td>真实抓取命令中显式传入 <code>right_gripper_device:=/dev/ttyUSB1</code>，并用小幅开合确认右夹爪响应。</td>
+    </tr>
+  </table>
+
+  <h2>3. 左臂手眼标定流程</h2>
+  <p>RealSense 固定在工作区，属于 eye-on-base 标定。标定板为单个 ArUco：字典 <code>DICT_4X4_250</code>、ID <code>100</code>、黑色方块边长 <code>0.12 m</code>。标定板必须刚性固定到左臂末端外壳，不要贴在活动手指上。</p>
+
+  <h3>终端 1：启动左臂真实驱动</h3>
+  <pre>cd /home/gzu/gzu_ws
+source /home/gzu/anaconda3/etc/profile.d/conda.sh
+conda deactivate || true
+source devel/setup.bash
+roslaunch ur_robot_driver ur3_dual_bringup.launch \
+  start_left_arm:=true \
+  start_right_arm:=false</pre>
+  <p>启动后，在左臂示教器上运行 External Control 程序。Host IP 应设置为控制 PC，例如 <code>192.168.1.41</code>。</p>
+  <pre>rostopic echo -n 1 /left_arm/joint_states
+rostopic echo -n 1 /left_arm/ur_hardware_interface/robot_program_running</pre>
+  <table>
+    <tr><th>命令</th><th>用处</th><th>期望与异常</th></tr>
+    <tr>
+      <td><code>roslaunch ur_robot_driver ur3_dual_bringup.launch ...</code></td>
+      <td>连接左臂真实 UR3，发布关节状态和 TF，加载左臂控制器。</td>
+      <td>正常会看到驱动启动和 controller spawner；如果报网络/RTDE 连接失败，检查 IP、网线和示教器状态。</td>
+    </tr>
+    <tr>
+      <td><code>rostopic echo -n 1 /left_arm/joint_states</code></td>
+      <td>确认左臂关节状态有输出。</td>
+      <td>无输出说明驱动未连上或 ROS master/命名空间不对。</td>
+    </tr>
+    <tr>
+      <td><code>rostopic echo -n 1 /left_arm/ur_hardware_interface/robot_program_running</code></td>
+      <td>确认示教器 External Control 正在运行。</td>
+      <td>必须看到 <code>data: True</code>；若为 <code>False</code>，在示教器点击运行 External Control。</td>
+    </tr>
+  </table>
+
+  <h3>终端 2：启动 RealSense 相机</h3>
+  <pre>cd /home/gzu/gzu_ws
+source /home/gzu/anaconda3/etc/profile.d/conda.sh
+conda deactivate || true
+source devel/setup.bash
+roslaunch realsense2_camera rs_camera.launch align_depth:=true enable_sync:=true</pre>
+  <table>
+    <tr><th>用处</th><th>期望输出</th><th>可能问题</th></tr>
+    <tr>
+      <td>发布彩色图、深度图和相机内参，供 ArUco 检测使用。</td>
+      <td>常见正常日志包括 <code>RealSense Node Is Up!</code>，并发布 <code>/camera/color/image_raw</code>。</td>
+      <td>如果提示找不到设备、USB 断开或 device busy，检查相机线缆、占用进程和 USB 口。</td>
+    </tr>
+  </table>
+
+  <h3>终端 3：启动左臂标定 GUI</h3>
+  <pre>cd /home/gzu/gzu_ws
+source /home/gzu/anaconda3/etc/profile.d/conda.sh
+conda deactivate || true
+source devel/setup.bash
+roslaunch dual_arm_tasks calibrate_left_arm_camera.launch</pre>
+  <table>
+    <tr><th>用处</th><th>期望输出</th><th>可能问题</th></tr>
+    <tr>
+      <td>启动 ArUco 单标记检测和 easy_handeye 采样 GUI，采集 <code>base -&gt; left_arm_tool0</code> 与 <code>camera_color_optical_frame -&gt; camera_marker</code> 的配对样本。</td>
+      <td>会弹出 rqt easy_handeye 窗口；相机画面能看到标定板时会发布 <code>camera_marker</code>。</td>
+      <td>若没有 GUI，检查显示环境；若没有 marker，检查 ArUco ID、尺寸、光照、遮挡和相机话题。</td>
+    </tr>
+  </table>
+
+  <h3>终端 4：验证 TF 与采样质量</h3>
+  <pre>cd /home/gzu/gzu_ws
+source /home/gzu/anaconda3/etc/profile.d/conda.sh
+conda deactivate || true
+source devel/setup.bash
+rosrun tf tf_echo camera_color_optical_frame camera_marker
+rosrun tf tf_echo base left_arm_tool0</pre>
+  <p>采样建议：至少 12 个姿态，推荐 20 个左右；上下、左右、远近和旋转角度都要覆盖。每次点击 <b>Take Sample</b> 前保证 ArUco 完整、清晰、稳定。采完后点击 <b>Compute</b>，结果合理后点击 <b>Save</b>。</p>
+  <p>左臂保存结果：</p>
+  <pre>/home/gzu/.ros/easy_handeye/ur3_left_realsense_handeyecalibration_eye_on_base.yaml</pre>
+  <p>保存后验证发布：</p>
+  <pre>roslaunch dual_arm_tasks publish_left_arm_camera_tf.launch
+rosrun tf tf_echo base camera_color_optical_frame</pre>
+
+  <h2>4. 右臂手眼标定流程</h2>
+  <p>右臂流程与左臂相同，只是驱动和 easy_handeye 使用右臂 group/frame。右臂标定结果是红色物块抓取主流程默认读取的文件。</p>
+
+  <h3>终端 1：启动右臂真实驱动</h3>
+  <pre>cd /home/gzu/gzu_ws
+source /home/gzu/anaconda3/etc/profile.d/conda.sh
+conda deactivate || true
+source devel/setup.bash
+roslaunch ur_robot_driver ur3_dual_bringup.launch \
+  start_left_arm:=false \
+  start_right_arm:=true</pre>
+  <p>启动后，在右臂示教器上运行 External Control 程序。</p>
+  <pre>rostopic echo -n 1 /right_arm/joint_states
+rostopic echo -n 1 /right_arm/ur_hardware_interface/robot_program_running</pre>
+  <table>
+    <tr><th>命令</th><th>用处</th><th>期望与异常</th></tr>
+    <tr>
+      <td><code>roslaunch ur_robot_driver ur3_dual_bringup.launch ...</code></td>
+      <td>连接右臂真实 UR3，使用机器人 IP <code>192.168.1.44</code>。</td>
+      <td>端口占用或 RTDE 报错时，先关掉旧 ROS 终端；仍不行再检查残留驱动进程。</td>
+    </tr>
+    <tr>
+      <td><code>rostopic echo -n 1 /right_arm/ur_hardware_interface/robot_program_running</code></td>
+      <td>确认右臂示教器 External Control 已运行。</td>
+      <td>必须是 <code>data: True</code>；否则真实轨迹不会执行。</td>
+    </tr>
+  </table>
+
+  <h3>终端 2：启动 RealSense 相机</h3>
+  <pre>cd /home/gzu/gzu_ws
+source /home/gzu/anaconda3/etc/profile.d/conda.sh
+conda deactivate || true
+source devel/setup.bash
+roslaunch realsense2_camera rs_camera.launch align_depth:=true enable_sync:=true</pre>
+
+  <h3>终端 3：启动右臂标定 GUI</h3>
+  <pre>cd /home/gzu/gzu_ws
+source /home/gzu/anaconda3/etc/profile.d/conda.sh
+conda deactivate || true
+source devel/setup.bash
+roslaunch dual_arm_tasks calibrate_right_arm_camera.launch</pre>
+  <p>右臂保存结果：</p>
+  <pre>/home/gzu/.ros/easy_handeye/ur3_right_realsense_handeyecalibration_eye_on_base.yaml</pre>
+  <p>验证标记识别与保存后的相机 TF：</p>
+  <pre>rosrun tf tf_echo camera_color_optical_frame camera_marker
+roslaunch dual_arm_tasks publish_right_arm_camera_tf.launch
+rosrun tf tf_echo base camera_color_optical_frame</pre>
+  <table>
+    <tr><th>常见现象</th><th>原因</th><th>处理</th></tr>
+    <tr>
+      <td><code>camera_marker does not exist</code></td>
+      <td>ArUco 未识别，ID/尺寸/字典不匹配，或标记反光、遮挡。</td>
+      <td>确认 ID=100、marker_size=0.12；打开 rqt_image_view 看相机画面。</td>
+    </tr>
+    <tr>
+      <td><code>Compute</code> 按钮不可用或结果跳动很大</td>
+      <td>样本太少、姿态变化太小、标定板在画面里不稳定。</td>
+      <td>增加到 20 个左右姿态，扩大上下/左右/远近/旋转覆盖。</td>
+    </tr>
+    <tr>
+      <td>保存后红块坐标明显不对</td>
+      <td>手眼结果误差大或加载了错误 YAML。</td>
+      <td>重新标定；确认抓取系统读取的是右臂标定文件。</td>
+    </tr>
+  </table>
+
+  <h2>5. 右臂红色物块真实抓取流程</h2>
+  <p>今天的抓取目标是：固定 RealSense 识别红色物块，转换到 <code>base</code> 坐标系，MoveIt 规划右臂到悬停点和抓取点，Robotiq 2F 夹爪闭合，若检测到物体则抬升并右移；若失败则打开夹爪、后撤、抬高并回到本次启动时的关节位。</p>
+
+  <h3>5.1 终端 1：启动右臂 driver，连接 PC 与真实右臂</h3>
+  <pre>cd /home/gzu/gzu_ws
+source /home/gzu/anaconda3/etc/profile.d/conda.sh
+conda deactivate || true
+source devel/setup.bash
+roslaunch ur_robot_driver ur3_dual_bringup.launch \
+  start_left_arm:=false \
+  start_right_arm:=true</pre>
+  <p>启动后在右臂示教器运行 External Control，然后检查：</p>
+  <pre>rostopic echo -n 1 /right_arm/joint_states
+rostopic echo -n 1 /right_arm/ur_hardware_interface/robot_program_running</pre>
+  <table>
+    <tr><th>用处</th><th>期望输出</th><th>可能问题</th></tr>
+    <tr>
+      <td>建立 PC 到右臂真实控制器的连接，启动右臂控制器和 TF。</td>
+      <td><code>/right_arm/joint_states</code> 有数据，<code>robot_program_running</code> 为 <code>data: True</code>。</td>
+      <td>如果 <code>False</code>，示教器 External Control 没运行；如果无 topic，驱动未连上或 ROS 环境未加载。</td>
+    </tr>
+  </table>
+
+  <h3>5.2 终端 2：启动相机、MoveIt、视觉管线、右夹爪和 RViz</h3>
+  <pre>cd /home/gzu/gzu_ws
+source /home/gzu/anaconda3/etc/profile.d/conda.sh
+conda deactivate || true
+source devel/setup.bash
+roslaunch dual_arm_tasks right_arm_pick_system.launch \
+  start_robot:=false \
+  start_left_arm:=false \
+  start_gripper:=true \
+  activate_gripper:=true \
+  right_gripper_device:=/dev/ttyUSB1 \
+  start_rviz:=true \
+  moveit_controller_manager:=simple_right</pre>
+  <table>
+    <tr><th>参数</th><th>用处</th><th>可能出现什么</th></tr>
+    <tr>
+      <td><code>start_robot:=false</code></td>
+      <td>不重复启动 UR driver，因为终端 1 已经启动。</td>
+      <td>如果终端 1 没开，这里不会连接真实右臂。</td>
+    </tr>
+    <tr>
+      <td><code>start_left_arm:=false</code></td>
+      <td>本次只做右臂抓取，左臂用静态关节状态补齐模型。</td>
+      <td>如果需要双臂都在线，改成启动双臂，但要额外确认左臂安全。</td>
+    </tr>
+    <tr>
+      <td><code>right_gripper_device:=/dev/ttyUSB1</code></td>
+      <td>使用今天现场确认的右夹爪串口。</td>
+      <td>若夹爪无响应或动了左夹爪，立即停止并重新确认串口映射。</td>
+    </tr>
+    <tr>
+      <td><code>moveit_controller_manager:=simple_right</code></td>
+      <td>MoveIt 只加载右臂真实控制器列表，适合右臂单独抓取。</td>
+      <td>若规划后执行失败，检查右臂 controller action 是否存在。</td>
+    </tr>
+  </table>
+  <p>期望看到的关键日志：</p>
+  <pre>You can start planning now!
+RealSense Node Is Up!
+Right gripper activation command sequence finished</pre>
+
+  <h3>5.3 终端 3：readiness 检查</h3>
+  <pre>cd /home/gzu/gzu_ws
+source /home/gzu/anaconda3/etc/profile.d/conda.sh
+conda deactivate || true
+source devel/setup.bash
+roslaunch dual_arm_tasks right_arm_pick_readiness.launch timeout:=10</pre>
+  <p>必须没有 <code>[FAIL]</code>。理想输出包含：</p>
+  <pre>[OK] TF base &lt;- right_arm_tool0
+[OK] TF base &lt;- camera_color_optical_frame
+[OK] red block base point x=... y=... z=...
+[OK] right UR External Control
+[OK] right gripper status gACT=1 gSTA=3 gFLT=0
+Readiness check passed</pre>
+  <table>
+    <tr><th>检查项</th><th>用处</th><th>失败时处理</th></tr>
+    <tr>
+      <td>TF <code>base &lt;- right_arm_tool0</code></td>
+      <td>确认右臂模型与真实关节状态连通。</td>
+      <td>检查 driver、joint_states、robot_state_publisher。</td>
+    </tr>
+    <tr>
+      <td>TF <code>base &lt;- camera_color_optical_frame</code></td>
+      <td>确认手眼标定 TF 已发布。</td>
+      <td>检查右臂标定 YAML 是否存在，或启动 <code>publish_right_arm_camera_tf.launch</code>。</td>
+    </tr>
+    <tr>
+      <td><code>/red_object/point_base</code></td>
+      <td>确认红块已从相机坐标转换到机器人 <code>base</code>。</td>
+      <td>检查红块是否在 ROI 内、深度是否对齐、HSV/光照是否合适。</td>
+    </tr>
+    <tr>
+      <td>External Control</td>
+      <td>确认真实右臂可以接收轨迹。</td>
+      <td>在右臂示教器运行 External Control，确认 Host IP 是控制 PC。</td>
+    </tr>
+    <tr>
+      <td>右夹爪状态</td>
+      <td>确认 Robotiq 已激活且无故障。</td>
+      <td><code>gACT</code> 应为 1，<code>gFLT</code> 应为 0；否则重新激活或检查串口。</td>
+    </tr>
+  </table>
+
+  <h3>5.4 终端 4：只规划预演，不动真实机械臂</h3>
+  <pre>cd /home/gzu/gzu_ws
+source /home/gzu/anaconda3/etc/profile.d/conda.sh
+conda deactivate || true
+source devel/setup.bash
+roslaunch dual_arm_tasks right_arm_visual_pick.launch phase:=full execute:=false</pre>
+  <table>
+    <tr><th>用处</th><th>期望输出</th><th>可能问题</th></tr>
+    <tr>
+      <td>只做视觉估计和 MoveIt 规划，发布 RViz 轨迹，不让机械臂和夹爪真实动作。</td>
+      <td>看到 <code>Stable contour-depth red block in base</code>、<code>Planned pre_grasp</code>、<code>Plan-only mode completed</code>。</td>
+      <td>如果规划失败，先不要执行真实动作；检查红块位置、手眼标定、碰撞、起始姿态。</td>
+    </tr>
+  </table>
+
+  <h3>5.5 推荐的真实执行：先悬停，再抓取</h3>
+  <p>第一次真实运动建议分两段，便于现场观察夹爪是否到达正确悬停点。</p>
+  <pre>roslaunch dual_arm_tasks right_arm_visual_pick.launch phase:=approach execute:=true</pre>
+  <p>该命令会要求输入 <code>EXECUTE</code>。确认工作区安全、急停就位、RViz 路径安全后再输入。</p>
+  <pre>roslaunch dual_arm_tasks right_arm_visual_pick.launch phase:=grasp execute:=true</pre>
+  <table>
+    <tr><th>阶段</th><th>用处</th><th>可能出现什么</th></tr>
+    <tr>
+      <td><code>phase:=approach</code></td>
+      <td>移动到红块前方悬停点，不下降、不闭合夹爪。</td>
+      <td>如果悬停点明显偏离或可能碰撞，停止并调标定/偏置。</td>
+    </tr>
+    <tr>
+      <td><code>phase:=grasp</code></td>
+      <td>从悬停点重新识别红块，直线靠近，闭合夹爪，检测夹持，抬升并右移。</td>
+      <td>若闭合后没检测到物体，会打开夹爪并触发失败回退。</td>
+    </tr>
+  </table>
+
+  <h3>5.6 今天用于试错的完整真实抓取命令</h3>
+  <p>现场确认安全后，可以用完整命令。<code>yes:=true</code> 会跳过手动输入 <code>EXECUTE</code>，只应在现场已经确认安全时使用。</p>
+  <pre>cd /home/gzu/gzu_ws
+source /home/gzu/anaconda3/etc/profile.d/conda.sh
+conda deactivate || true
+source devel/setup.bash
+roslaunch dual_arm_tasks right_arm_visual_pick.launch phase:=full execute:=true yes:=true</pre>
+  <p>该命令执行顺序：</p>
+  <pre>识别红块
+打开右夹爪
+规划并运动到 pre_grasp 悬停点
+重新识别红块
+笛卡尔直线下降到 grasp
+右夹爪闭合
+读取 Robotiq gOBJ 判断是否夹住
+成功则抬升 30 mm 并右移 20 mm
+失败则打开夹爪、后撤 80 mm、抬高 80 mm、回到本次开始关节位</pre>
+
+  <h2>6. 日志判断与常见问题</h2>
+  <table>
+    <tr><th>日志/现象</th><th>含义</th><th>处理</th></tr>
+    <tr>
+      <td><code>Grasp detected: gOBJ=2 gPO=...</code></td>
+      <td>夹爪闭合过程中检测到物体，视为抓取成功。</td>
+      <td>停止继续试错，保留成功状态用于汇报或下一步搬运。</td>
+    </tr>
+    <tr>
+      <td><code>No object detected after close: gOBJ=3 gPO=210</code></td>
+      <td>夹爪已经闭合到目标位置但没有夹到物体，今天多次出现。</td>
+      <td>等待脚本自动回退；重新摆红块，再调 <code>tool_to_grasp_center</code> 或 <code>target_offset</code>。</td>
+    </tr>
+    <tr>
+      <td><code>Red block target was not visible long enough</code></td>
+      <td>悬停后红块看不稳定，可能被夹爪挡住或在 ROI 边缘。</td>
+      <td>增大 <code>pre_grasp_clearance</code>，确认 <code>roi_y_max: 720</code>，重新摆正红块。</td>
+    </tr>
+    <tr>
+      <td><code>Incomplete Cartesian path for grasp: 95.6%</code></td>
+      <td>笛卡尔下降路径不完整，可能接近碰撞、奇异区或目标偏置过大。</td>
+      <td>不要强行执行；撤销刚才偏置，每次只改一个方向，步长不超过 0.03 m。</td>
+    </tr>
+    <tr>
+      <td>RViz 中轨迹穿过桌面/相机/左臂</td>
+      <td>目标坐标、姿态或碰撞环境不合理。</td>
+      <td>停止真实执行，检查手眼标定、红块坐标和抓取姿态。</td>
+    </tr>
+    <tr>
+      <td>右夹爪无响应或动了左夹爪</td>
+      <td>串口映射错或权限问题。</td>
+      <td>停止执行，重新 <code>ls -l /dev/ttyUSB*</code>，今天右夹爪按 <code>/dev/ttyUSB1</code> 传参。</td>
+    </tr>
+  </table>
+
+  <h2>7. 今天的关键参数与调参位置</h2>
+  <p>右臂抓取参数文件：</p>
+  <pre>src/dual_arm_tasks/config/right_arm_visual_pick.yaml</pre>
+  <table>
+    <tr><th>参数</th><th>今天值</th><th>作用</th><th>怎么调</th></tr>
+    <tr>
+      <td><code>tool_to_grasp_center</code></td>
+      <td><code>0.050</code></td>
+      <td>工具坐标到估计抓取中心的距离。</td>
+      <td>抓空但没碰到红块时优先调；数值变小，夹爪更深入红块方向。</td>
+    </tr>
+    <tr>
+      <td><code>pre_grasp_clearance</code></td>
+      <td><code>0.250</code></td>
+      <td>悬停点到最终抓取点的距离。</td>
+      <td>红块被夹爪遮挡时增大；太远会增加规划难度。</td>
+    </tr>
+    <tr>
+      <td><code>failure_retreat_distance</code></td>
+      <td><code>0.080</code></td>
+      <td>失败后先沿远离红块方向后撤 8 cm。</td>
+      <td>如果回退仍离物体太近，可小幅增大。</td>
+    </tr>
+    <tr>
+      <td><code>failure_lift_distance</code></td>
+      <td><code>0.080</code></td>
+      <td>失败后再抬高 8 cm。</td>
+      <td>用于给回到起点留出空间。</td>
+    </tr>
+    <tr>
+      <td><code>target_offset</code></td>
+      <td><code>[0.0, 0.0, 0.0]</code></td>
+      <td>对视觉目标点做 base 坐标系下的小补偿。</td>
+      <td>每次只改一个轴，建议 0.01 到 0.03 m；高度方向每次 0.01 m。</td>
+    </tr>
+    <tr>
+      <td><code>roi_y_max</code></td>
+      <td><code>720</code></td>
+      <td>红块检测图像 ROI 下边界。</td>
+      <td>今天红块靠近后在图像底部，旧值 680 可能切掉下半部分。</td>
+    </tr>
+  </table>
+
+  <h2>8. 今日推荐执行顺序汇总</h2>
+  <ol>
+    <li>新开终端，确认已在 <code>/home/gzu/gzu_ws</code>。</li>
+    <li>检查网络：<code>ping -c 3 192.168.1.44</code>，需要左臂时也检查 <code>192.168.1.43</code>。</li>
+    <li>检查串口：<code>ls -l /dev/ttyUSB* /dev/serial/by-id/</code>，今天右夹爪用 <code>/dev/ttyUSB1</code>。</li>
+    <li>终端 1 启动右臂 driver，并在右臂示教器运行 External Control。</li>
+    <li>终端 2 启动 <code>right_arm_pick_system.launch</code>，显式传入 <code>right_gripper_device:=/dev/ttyUSB1</code>。</li>
+    <li>终端 3 运行 readiness，必须没有 <code>[FAIL]</code>。</li>
+    <li>终端 4 先跑 <code>execute:=false</code> 只规划，在 RViz 看完整轨迹。</li>
+    <li>第一次真实运动先跑 <code>phase:=approach execute:=true</code>，悬停点正确后再跑 <code>phase:=grasp execute:=true</code>。</li>
+    <li>试错阶段可用 <code>phase:=full execute:=true yes:=true</code>，失败后让脚本自动回退，不要用手拖拽干预运动中的机械臂。</li>
+    <li>一旦看到 <code>Grasp detected: gOBJ=2</code>，停止继续试错。</li>
+  </ol>
+</body>
+</html>

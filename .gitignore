@@ -37,6 +37,7 @@
 /src/GRCNN/cmp*.png
 /src/GRCNN/hmp*.png
 /src/aruco_ros/test.png
+/docs/ppt_preview/
 
 # Large ML model artifacts should be stored separately or with Git LFS
 **/*.pth
@@ -45,5 +46,8 @@
 **/*.weights
 **/*.ckpt
 
-# Local reference image
+# Local ad-hoc reference images; curated photos live under docs/ppt_assets/ or red_grasp/
 /dual_arm_robot.jpg
+/*.jpg
+/*.jpeg
+/*.png
