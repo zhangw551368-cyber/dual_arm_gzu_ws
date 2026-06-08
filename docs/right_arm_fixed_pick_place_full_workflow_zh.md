@@ -275,15 +275,16 @@ open -> home -> pre_grasp -> grasp -> close -> lift -> pre_place -> place -> ope
 
 建议流程：
 
-1. 启动双臂、MoveIt、右夹爪，并激活右夹爪。
-2. 用示教器把右臂移动到新的 `pre_grasp`。
-3. 运行：
+1. 先把配置里的 `enabled` 临时改成 `false`，避免误执行未检查的新点。
+2. 启动双臂、MoveIt、右夹爪，并激活右夹爪。
+3. 用示教器把右臂移动到新的 `pre_grasp`。
+4. 运行：
 
 ```bash
 rosrun tf tf_echo right_arm_base right_arm_tool0_controller
 ```
 
-4. 把输出的 `Translation`、`Quaternion`、`RPY` 填入：
+5. 把输出的 `Translation`、`Quaternion`、`RPY` 填入：
 
 ```yaml
 poses:
@@ -294,12 +295,12 @@ poses:
     rpy_degree: [...]
 ```
 
-5. 移动到新的 `grasp`，同样采集并填写。
-6. 移动到新的 `lift`，同样采集并填写。
-7. 如果放置位置也改变，继续采集并填写 `pre_place`、`place`、`retreat`。
-8. `home` 如果仍然安全，可以不改；如果工作台布局改变，重新示教 `home`。
-9. 先执行 plan-only。
-10. plan-only 成功后再执行真机。
+6. 移动到新的 `grasp`，同样采集并填写。
+7. 移动到新的 `lift`，同样采集并填写。
+8. 如果放置位置也改变，继续采集并填写 `pre_place`、`place`、`retreat`。
+9. `home` 如果仍然安全，可以不改；如果工作台布局改变，重新示教 `home`。
+10. 先执行 plan-only。
+11. plan-only 成功后，把 `enabled` 改成 `true`，再执行真机。
 
 简单判断：
 
