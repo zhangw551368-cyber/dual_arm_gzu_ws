@@ -1,0 +1,102 @@
+# 右臂固定物块抓取配置模板。
+# 使用方法：
+# 1. 用示教器把右臂末端移动到对应位置。
+# 2. 运行：rosrun tf tf_echo right_arm_base right_arm_tool0_controller
+# 3. 把输出里的 Translation、Quaternion、RPY 填到 poses 对应项。
+# 4. 先保持 enabled: false 做规划检查；确认安全后再改成 enabled: true 真机执行。
+#
+# 注意：
+# - translation 来自 Translation: [x, y, z]。
+# - quaternion 来自 Rotation in Quaternion [x, y, z, w]，脚本执行时优先使用它。
+# - rpy_radian 来自 RPY (radian)，不要填成 degree。
+# - rpy_degree 来自 RPY (degree)，只用于记录和核对。
+# - 当前采集值来自 right_arm_base -> right_arm_tool0_controller。
+# - MoveIt 控制 right_arm_tool0，脚本会用 tcp_offset_from_end_effector 自动换算。
+
+enabled: true
+
+arm_group: right_arm
+planning_frame: right_arm_base
+end_effector_link: right_arm_tool0
+
+# 你采集的是 right_arm_tool0_controller 的 TCP 位姿；它相对 right_arm_tool0
+# 约等于沿 tool0 z 轴正方向偏移 0.155 m。
+pose_target_is_tcp: true
+tcp_offset_from_end_effector: [0.0, 0.0, 0.155]
+use_joint_targets_from_ik: true
+ik_timeout: 1.0
+avoid_collisions: true
+
+# 夹爪控制。右臂 Robotiq 2F 夹爪使用 ROS topic。
+gripper_mode: robotiq_topic
+gripper_topic: /right_arm/Robotiq2FGripperRobotOutput
+open_position: 0
+close_position: 255
+
+# 如果夹爪接到 UR 数字 IO，可切回 gripper_mode: io 并使用下面参数。
+io_service: /right_arm/ur_hardware_interface/set_io
+io_fun: 1
+io_pin: 0
+io_open_state: 0.0
+io_close_state: 1.0
+io_tool_voltage:
+
+# 第一次真机执行建议低速。
+velocity_scaling: 0.03
+acceleration_scaling: 0.03
+planning_time: 20.0
+gripper_settle_seconds: 1.0
+
+# 默认末端姿态，单位：弧度 [roll, pitch, yaw]。
+# 只有当某个 pose 没有 quaternion 和 rpy_radian 时才会使用它。
+orientation_rpy: [-3.1416, 0.0, -1.5708]
+
+poses:
+  # 安全初始点：开始和结束时回到这里，远离桌面和障碍物。
+  home:
+    translation: [-0.384,0.281,0.442]
+    quaternion: [-0.483,0.733,0.460,0.131]
+    rpy_radian: [2.350,0.690,-2.276]
+    rpy_degree: [134.630,39.553,-130.384]
+
+  # 抓取预备点：物块正上方较高位置。
+  pre_grasp:
+    translation: [-0.041,0.517,0.145]
+    quaternion: [-0.167,0.343,0.379,0.843]
+    rpy_radian: [-0.030,0.783,0.832]
+    rpy_degree: [-1.730,44.837,47.665]
+
+  # 抓取点：夹爪下降到物块两侧，在这里闭合夹爪。
+  grasp:
+    translation: [0.011,0.561,0.211]
+    quaternion: [-0.151, 0.335, 0.309, 0.877]
+    rpy_radian: [-0.079,0.749,0.647]
+    rpy_degree: [-4.510,42.895,37.089]
+
+  # 抬起点：夹住物块后向上抬起。
+  lift:
+    translation: [-0.031,0.529,0.144]
+    quaternion: [-0.145,0.375,0.376,0.835]
+    rpy_radian: [0.061,0.826,0.874]
+    rpy_degree: [3.468,47.317,50.062]
+
+  # 放置预备点：目标放置位置正上方。
+  pre_place:
+    translation: [-0.160,0.385,0.340]
+    quaternion: [-0.143,0.361,0.369,0.844]
+    rpy_radian: [0.036,0.798,0.838]
+    rpy_degree: [2.065,45.705,48.042]
+
+  # 放置点：夹爪下降到放置高度，在这里打开夹爪。
+  place:
+    translation: [-0.123,0.418,0.384]
+    quaternion: [-0.173,0.378,0.315,0.853]
+    rpy_radian: [-0.087,0.853,0.668]
+    rpy_degree: [-4.974,48.880,38.296]
+
+  # 退回点：放下物块后向上抬起。
+  retreat:
+    translation: [-0.298,0.191,0.541]
+    quaternion: [-0.037,0.378,0.605,0.700]
+    rpy_radian: [0.518,0.611,1.592]
+    rpy_degree: [29.679,35.026,91.216]
